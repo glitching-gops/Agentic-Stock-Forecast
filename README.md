@@ -13,6 +13,8 @@
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat&logo=python)](https://python.org)
 
+**[Open the dashboard](https://agentic-stock-forecast-hr8qvmx0f-glitching-gops-projects.vercel.app/)**
+
 ---
 
 ## What Was Built
@@ -35,6 +37,19 @@ Two independent compute cadences run on GitHub Actions, never on the web
 backend — an in-process scheduler on the serving instance is what OOM-killed the
 first production deployment.
 
+### Explore the codebase graph
+
+The locally generated `graphify-out/GRAPH_REPORT.md` and
+`graphify-out/graph.html` index the repository's code and documentation (these
+artifacts are ignored by Git). The September 11 snapshot contains 3,444 nodes,
+6,972 edges, and 181 detected communities. Its main paths connect the frozen universe and
+signal panel to daily forecasts, weekly evaluation and conformal calibration,
+then to the evidence gate, persisted forecasts, FastAPI, and the Next.js client.
+Start with the report's **Scheduler & Daily/Weekly Jobs**, **Per-Ticker Model &
+Conformal**, **Evidence Grade Gate**, and **Forecast API Endpoints** communities.
+The graph predates the September 24 pooled shadow and interval changes; use the
+later findings linked below for their measured results.
+
 ---
 
 ## The Result
@@ -43,10 +58,9 @@ first production deployment.
 attack.** The pre-registered bar was fixed in advance: *a comparator succeeds if
 its rebalance rank IC is positive with t > 2.*
 
-Panel comparators on the absolute 30-session return. One run, one panel — 116
-tickers, 64 non-overlapping rebalances, 5 purged folds — because mixing figures
-from runs over different universes is one of the errors this project has already
-made and now guards against:
+Historical panel comparators on the absolute 30-session return. One run, one
+panel — 116 tickers, 64 non-overlapping rebalances, 5 purged folds. Figures from
+different universes must stay separate:
 
 | comparator | reb IC | reb t | MAE | clears floor |
 |---|---|---|---|---|
@@ -77,9 +91,12 @@ read +1.78 and +1.21.
 
 ### What holds up
 
-- **Conformal coverage: 80.1% against a nominal 80%**, measured rather than
-  assumed. The uncertainty quantification works even though the point forecast
-  does not.
+- **Interval calibration is model-specific.** The live per-ticker model's
+  aggregate 80.1% coverage hides fold coverage from 72.1% to 91.2%. The newer
+  pooled model's spread-normalised interval passed its pre-registered gate at
+  82.5% overall, with folds at 84.8%, 82.0%, 77.5%, and 85.9%. This improves
+  the interval claim, not point-forecast accuracy; the pooled model remains in
+  shadow pending the required cycles and cutover decision.
 - **Break-even rank IC**, the most reusable output: an ordering needs **0.0051**
   at zero market impact, rising to **0.0282** at 50bp, just to pay for itself.
   This converts every statistic here into an economic statement.
@@ -95,7 +112,10 @@ Held beta-neutral and net of measured costs, the best book reaches a Sharpe of
 0.79 and deflates to **−1.03** against a 1.96 threshold once all 103 trials this
 panel has been asked are counted — below the maximum expected from luck alone.
 
-Full detail, with every table and the reasoning: **[/research](https://agentic-stock-forecast.vercel.app/research)**.
+Full detail on the historical comparator study: **[/research](https://agentic-stock-forecast.vercel.app/research)**.
+For the later 84-stock pooled shadow measurement, see the
+[Stage 2 findings](docs/dashboard-switch-findings.md) and
+[fallback and conformal follow-up](docs/stage2-fallback-conformal-findings.md).
 
 ---
 
@@ -154,6 +174,11 @@ Render serves reads and never runs scheduled compute. An evidence grade can be
 up to a week older than the price attached to it; that gap is published as
 `evaluated_at` rather than hidden.
 
+A pooled model also runs in **shadow** through the daily and weekly jobs. Its
+forecasts and evaluations are stored separately and are not served by the public
+forecast API. Its point-forecast ordering remains statistically weak on the
+latest frozen snapshot (cross-sectional IC +0.0116, t +0.79).
+
 **The critic's LLM review was retired on measurement.** Audited over all 1,152
 forecast rows ever written, it ran on 38, raised flags on 172, and changed
 **zero**. It was not unhelpful — it was structurally incapable of helping, since
@@ -176,7 +201,7 @@ its only channel to a published row required a grade no row has ever received.
 | **Trial accounting** | Every configuration tried is counted and carried into the deflated Sharpe |
 
 ```bash
-pytest tests/          # 482 tests: leakage, regression, phase suites
+pytest tests/          # leakage, regression, and phase suites
 ```
 
 ---
@@ -198,8 +223,9 @@ pytest tests/          # 482 tests: leakage, regression, phase suites
 - **News retrieval is imperfect.** The alias filter measured precision 0.68 /
   recall 0.72 before a per-ticker fix; the six ambiguous names were corrected and
   the null did not move.
-- **One horizon.** Everything here is 30 sessions. Whether the null is
-  horizon-specific is scoped and pre-registered, not yet run.
+- **Production forecasts use one horizon: 30 sessions.** The later
+  [P6 horizon sweep](docs/p6-findings.md) measured 5, 10, 20, and 30 sessions
+  and found no robust horizon effect.
 
 ---
 
@@ -228,7 +254,8 @@ pytest tests/          # 482 tests: leakage, regression, phase suites
 **Volatility (4):** Bollinger width/upper/lower, ATR-14
 **Volume (2):** OBV, volume ROC
 **Regime (1):** Hurst exponent over log prices
-**Relative (3):** sector-relative momentum, 5/10/20 sessions
+**Relative (3):** 5/10/20-session momentum against leave-one-out sector peers,
+or against the leave-one-out market for 11 thin-sector names
 **Fundamental:** point-in-time valuation, lagged 60 days to the SEBI filing deadline
 **News (4):** count excess, sentiment mean/dispersion/momentum, over a 30-session window
 **Macro (4):** USD/INR, India VIX, NIFTY 5d/20d returns
@@ -266,7 +293,7 @@ panel only as interactions with a trailing beta.
 │   ├── conformal.py       intervals and calibrated probabilities
 │   └── vendor/kronos/     vendored at a pinned commit, with its licence
 ├── web/                   Next.js frontend — reads the API only
-├── tests/                 482 tests
+├── tests/                 leakage, regression, and measurement tests
 └── tools/                 measurement CLIs and audits
 ```
 
@@ -335,7 +362,11 @@ cleared the bar was retired by a check the project ran on itself.
 | **3 — Agents** | Complete. Dated news archive built and measured; the critic's LLM review retired on evidence |
 | **4 — Evaluation** | Complete. Cost-aware simulator, validated on planted edges before use. Break-even rank IC is the reusable output |
 | **5 — Research** | Complete. The null is not beta — the models are weak independently of it |
-| **6 — Horizon sweep** | Scoped and pre-registered, not run. Is the 30-session null horizon-specific? |
+| **6 — Horizon sweep** | Complete. No robust horizon effect across 5, 10, 20, and 30 sessions |
+
+The later pooled model is being measured in shadow. Its interval passed the
+pre-registered calibration gate; a public cutover still requires the planned
+shadow cycles and a separate decision.
 
 One pre-registered test is still pending by calendar: whether the evidence
 *grade* predicts realised direction. It was written with the outcomes table
@@ -352,7 +383,7 @@ unavailable, and it becomes runnable from **mid-October 2026**.
 
 ## Disclaimer
 
-A research and portfolio project. Forecasts come from statistical models and are
+A forecasting research project. Forecasts come from statistical models and are
 not financial advice. Measured out-of-sample performance shows no edge, and the
 cost-aware simulation is a historical measurement, not a track record. Past
 performance does not guarantee future results.
