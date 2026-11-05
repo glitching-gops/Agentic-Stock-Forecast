@@ -44,7 +44,8 @@ on:
 
 jobs:
   series-comparison:
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest: see daily-pipeline.yml.
+    runs-on: ubuntu-24.04
     # No GPU here. On 2 CPU threads at context 512 the two Chronos variants and
     # TimesFM fit inside this; at 2048 they do not, which is why the context
     # input defaults to 512. A run that hits the cap is a finding, not a retry.

@@ -18,7 +18,14 @@ on:
 
 jobs:
   daily-forecast:
-    runs-on: ubuntu-latest
+    # PINNED, never ubuntu-latest. On 2026-10-22 ubuntu-latest became Ubuntu
+    # 26.04, which has no CPython 3.12.0 build, and every scheduled job died in
+    # setup-python ("The version '3.12.0' with architecture 'x64' was not found
+    # for Ubuntu 26.04") for two weeks. 24.04 is also the image every production
+    # number and the platform digest were produced on; moving image or Python
+    # patch can move XGBoost's subsampling, so it is a measured change of its
+    # own, never a side effect of a label GitHub repoints.
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -61,6 +68,19 @@ jobs:
           from scheduler import run_pipeline_job
           run_pipeline_job()
           "
+
+      # PUBLISH. Without this the site shows whatever Vercel last BUILT: every
+      # page capped at maxDuration 60 can regenerate only when Render answers
+      # within 60 s, a sleeping free-tier Render takes ~82 s, and the home page
+      # sat on the 2026-09-29 build for 38 days while this job succeeded daily.
+      # The runner wakes Render (no 60 s cap here), calls /api/revalidate, then
+      # requests every page while Render is warm and checks each one shows this
+      # run. Red if any page does not.
+      - name: Publish to the site (wake the API, revalidate, verify)
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+        run: python tools/publish_site.py
 
       # Always save, even if tune_and_cache created params for a ticker that
       # had none before — actions/cache refuses to overwrite an existing key,

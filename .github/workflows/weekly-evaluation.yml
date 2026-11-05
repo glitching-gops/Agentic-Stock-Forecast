@@ -20,7 +20,8 @@ on:
 
 jobs:
   weekly-evaluation:
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest: see daily-pipeline.yml.
+    runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4

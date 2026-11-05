@@ -1,0 +1,92 @@
+name: Site staleness alarm
+
+# Fails, and opens (or comments on) a GitHub issue that @mentions the
+# repository owner, when the PUBLIC SITE or the API it reads has not shown a
+# new run for more than one NSE session (tools/site_status.py).
+#
+# Written after a 38-day outage (2026-09-29 to 2026-11-05) that nothing
+# reported: Vercel served a stale build, the daily job died in setup-python,
+# and Supabase paused - and every layer looked healthy from where it sat. It
+# reads what a VISITOR reads, so it catches all three, and it treats anything
+# it cannot read as an alarm.
+#
+# HOW THE ALERT REACHES THE OWNER. Two independent GitHub notifications:
+#   1. this run fails, and GitHub notifies the user who last changed this
+#      file's cron line ("Actions" notification settings);
+#   2. the issue @mentions the owner ("Participating and @mentions" settings),
+#      and a comment is added every morning the alarm persists.
+# Both arrive by email and in the GitHub web/mobile inbox when those settings
+# are on. Prove the path end to end with Run workflow -> drill = true.
+
+on:
+  schedule:
+    # 03:30 UTC = 09:00 IST, every day, before NSE opens. The session count
+    # makes weekends and holidays free, so a daily schedule costs nothing.
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+    inputs:
+      drill:
+        description: "Raise a labelled test alarm to prove the notification arrives"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    # Pinned, not ubuntu-latest: see daily-pipeline.yml.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.0"
+          cache: "pip"
+
+      - name: Install dependencies (locked)
+        run: pip install -r requirements.txt
+
+      - name: Read the repository's last push (the 60-day schedule rule)
+        id: repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "pushed_at=$(gh api repos/${{ github.repository }} --jq .pushed_at)" >> "$GITHUB_OUTPUT"
+
+      - name: Check the site and the API
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          REPO_PUSHED_AT: ${{ steps.repo.outputs.pushed_at }}
+        run: |
+          python tools/check_site_staleness.py --out alarm.md \
+            ${{ inputs.drill && '--drill' || '' }}
+
+      - name: Raise the alarm as an issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f alarm.md ] || echo "The staleness check failed before it could write a report. See the run log." > alarm.md
+          printf '\n@%s - %s/%s/actions/runs/%s\n' "${{ github.repository_owner }}" \
+            "${{ github.server_url }}" "${{ github.repository }}" "${{ github.run_id }}" >> alarm.md
+          gh label create stale-site --color B60205 \
+            --description "Raised by the site staleness alarm" --force
+          open=$(gh issue list --label stale-site --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file alarm.md
+          else
+            gh issue create --label stale-site --body-file alarm.md \
+              --title "Public site is stale or unreadable ($(date -u +%F))"
+          fi
+
+      - name: Close the alarm once the site is current again
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh issue list --label stale-site --state open --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "Resolved: the staleness check passed. $(cat alarm.md 2>/dev/null)"
+          done
